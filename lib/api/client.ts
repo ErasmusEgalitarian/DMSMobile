@@ -11,14 +11,13 @@ export const apiClient = axios.create({
   baseURL
 });
 
+console.log("API Base URL:", baseURL);
+
 apiClient.interceptors.request.use(async (config) => {
   // Interceptor garante que os tokens seguros acompanhem cada requisição autenticada.
   const token = await getAccessToken();
   if (token) {
-    config.headers = {
-      ...config.headers,
-      Authorization: `Bearer ${token}`
-    };
+    config.headers.Authorization = `Bearer ${token}`;
   }
 
   return config;
