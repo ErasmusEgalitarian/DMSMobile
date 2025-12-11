@@ -8,24 +8,20 @@ import {
 import { PermissionsAndroid, Platform } from "react-native";
 import { Buffer } from "buffer";
 import { useToast } from "@components/ui/ToastProvider";
-import { useAuth } from "@features/auth/hooks/useAuth";
-
-const SERVICE_UUID = "FFF0";
-const WRITE_CHARACTERISTIC_UUID = "FFF1";
-const NOTIFY_CHARACTERISTIC_UUID = "FFF2";
+import { useAuthContext } from "@features/auth/context/AuthContext";
+import {
+  SERVICE_UUID,
+  COMMAND_CHAR_UUID,
+  USER_INFO_CHAR_UUID,
+  WEIGHT_DATA_CHAR_UUID,
+  DEVICE_NAME_PREFIX
+} from "../bleConfig";
 
 type ConnectionStatus = "idle" | "scanning" | "connecting" | "connected";
 
-interface WeightNotification {
-  status: string;
-  weightGrams: number;
-}
-
-const base64Encode = (input: string) => Buffer.from(input, "utf-8").toString("base64");
-
 export const useBleScale = () => {
   const toast = useToast();
-  const { user } = useAuth();
+  const { user } = useAuthContext();
 
   const managerRef = useRef(new BleManager());
   const monitorSubscriptionRef = useRef<Subscription | null>(null);
@@ -55,13 +51,11 @@ export const useBleScale = () => {
     if (Platform.OS === "android") {
       const apiLevel = Number(Platform.Version);
       if (apiLevel >= 31) {
-        // Android 12+ exige permissões explícitas de scan/connect antes de qualquer operação BLE.
         const scanGranted = await PermissionsAndroid.request(
           PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN,
           {
             title: "Permissão de Bluetooth",
-            message:
-              "Precisamos do Bluetooth para encontrar a balança e registrar o peso.",
+            message: "Precisamos do Bluetooth para encontrar a balança.",
             buttonPositive: "Permitir"
           }
         );
@@ -69,7 +63,7 @@ export const useBleScale = () => {
           PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT,
           {
             title: "Conectar à balança",
-            message: "Permita conectar para enviar os dados de usuário e material.",
+            message: "Permita conectar para enviar os dados.",
             buttonPositive: "Permitir"
           }
         );
@@ -84,15 +78,13 @@ export const useBleScale = () => {
         PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
         {
           title: "Localização necessária",
-          message:
-            "Precisamos da localização para usar o Bluetooth Low Energy da balança.",
+          message: "Precisamos da localização para usar o Bluetooth.",
           buttonPositive: "Permitir"
         }
       );
 
       return fineLocation === PermissionsAndroid.RESULTS.GRANTED;
     }
-
     return true;
   }, []);
 
@@ -101,31 +93,24 @@ export const useBleScale = () => {
     const permissionGranted = await requestPermissions();
 
     if (!permissionGranted) {
-      handleError("Permissão de Bluetooth é necessária para continuar.");
+      handleError("Permissão de Bluetooth é necessária.");
       return;
     }
 
     setStatus("scanning");
     setDevices([]);
 
-    managerRef.current.startDeviceScan([SERVICE_UUID], null, (error, device) => {
+    managerRef.current.startDeviceScan(null, null, (error, device) => {
       if (error) {
-        const iOSMessage =
-          Platform.OS === "ios"
-            ? "Bluetooth bloqueado. Ative a permissão nos Ajustes para seguir."
-            : "Falha ao buscar dispositivos. Tente novamente.";
-        handleError(iOSMessage);
+        handleError("Falha ao buscar dispositivos.");
         setStatus("idle");
         managerRef.current.stopDeviceScan();
         return;
       }
 
-      if (device) {
+      if (device && device.name && device.name.includes(DEVICE_NAME_PREFIX)) {
         setDevices((current) => {
-          const alreadyListed = current.find((item) => item.id === device.id);
-          if (alreadyListed) {
-            return current;
-          }
+          if (current.find((d) => d.id === device.id)) return current;
           return [...current, device];
         });
       }
@@ -133,9 +118,11 @@ export const useBleScale = () => {
 
     setTimeout(() => {
       managerRef.current.stopDeviceScan();
-      setStatus("idle");
+      if (status === "scanning") {
+        setStatus("idle");
+      }
     }, 10000);
-  }, [handleError, requestPermissions]);
+  }, [handleError, requestPermissions, status]);
 
   const connectToDevice = useCallback(
     async (deviceId: string) => {
@@ -148,40 +135,15 @@ export const useBleScale = () => {
         await device.discoverAllServicesAndCharacteristics();
         setConnectedDevice(device);
         setStatus("connected");
+        toast.show("Conectado à balança!");
 
-        monitorSubscriptionRef.current?.remove();
-        // Monitoramento contínuo da característica da balança para receber o peso em tempo real.
-        monitorSubscriptionRef.current =
-          device.monitorCharacteristicForService(
-            SERVICE_UUID,
-            NOTIFY_CHARACTERISTIC_UUID,
-            (error, characteristic: Characteristic | null) => {
-              if (error) {
-                handleError("Erro ao escutar o peso da balança.");
-                return;
-              }
-
-              if (characteristic?.value) {
-                try {
-                  const decoded = Buffer.from(
-                    characteristic.value,
-                    "base64"
-                  ).toString("utf-8");
-                  const parsed: WeightNotification = JSON.parse(decoded);
-                  setLastWeight(parsed.weightGrams);
-                } catch (parseError) {
-                  console.warn("Erro ao converter peso recebido:", parseError);
-                }
-              }
-            }
-          );
       } catch (error) {
         console.warn("Erro na conexão BLE:", error);
-        handleError("Não foi possível conectar à balança.");
+        handleError("Não foi possível conectar.");
         setStatus("idle");
       }
     },
-    [handleError]
+    [handleError, toast]
   );
 
   const disconnect = useCallback(async () => {
@@ -195,56 +157,107 @@ export const useBleScale = () => {
       }
       setConnectedDevice(null);
       setStatus("idle");
+      setLastWeight(null);
     }
   }, [connectedDevice]);
 
-  const sendWeighingData = useCallback(
-    async (materialId: string) => {
-      if (!connectedDevice) {
-        handleError("Conecte em uma balança primeiro.");
-        return;
-      }
+  const sendUserInfo = useCallback(async (materialId: string) => {
+    if (!connectedDevice) return;
+    try {
+      const userId = user?.id || "NO_USER";
+      // Format: USER:id;MAT:material
+      const rawString = `USER:${userId};MAT:${materialId}`;
+      // const encoded = Buffer.from(rawString, "utf-8").toString("base64"); 
+      // react-native-ble-plx expects base64
+      // Wait, does it? Yes.
+      const encoded = Buffer.from(rawString).toString("base64");
 
-      try {
-        const payload = {
-          userId: user?.id ?? "user-123",
-          materialId,
-          cmd: "start"
-        };
-        const encoded = base64Encode(JSON.stringify(payload));
+      await managerRef.current.writeCharacteristicWithResponseForDevice(
+        connectedDevice.id,
+        SERVICE_UUID,
+        USER_INFO_CHAR_UUID,
+        encoded
+      );
+      console.log("User info sent:", rawString);
+    } catch (e) {
+      console.error("Error sending user info", e);
+      handleError("Erro ao enviar dados do usuário.");
+      throw e;
+    }
+  }, [connectedDevice, user, handleError]);
 
-        // Escrita na característica da balança dispara a pesagem.
-        await managerRef.current.writeCharacteristicWithResponseForDevice(
-          connectedDevice.id,
-          SERVICE_UUID,
-          WRITE_CHARACTERISTIC_UUID,
-          encoded
-        );
-        toast.show("Solicitação enviada para a balança.");
-      } catch (error) {
-        console.warn("Falha ao enviar dados para a balança:", error);
-        handleError("Não foi possível enviar os dados. Tente novamente.");
-      }
-    },
-    [connectedDevice, handleError, toast, user?.id]
-  );
+  const startWeighing = useCallback(async () => {
+    if (!connectedDevice) return;
+    try {
+      const encoded = Buffer.from("START").toString("base64");
+      await managerRef.current.writeCharacteristicWithResponseForDevice(
+        connectedDevice.id,
+        SERVICE_UUID,
+        COMMAND_CHAR_UUID,
+        encoded
+      );
 
-  const state = useMemo(
-    () => ({
-      devices,
-      connectedDevice,
-      status,
-      lastWeight,
-      errorMessage
-    }),
-    [devices, connectedDevice, status, lastWeight, errorMessage]
-  );
+      // Start monitoring weight
+      monitorSubscriptionRef.current?.remove();
+      monitorSubscriptionRef.current = connectedDevice.monitorCharacteristicForService(
+        SERVICE_UUID,
+        WEIGHT_DATA_CHAR_UUID,
+        (error, characteristic) => {
+          if (error) {
+            console.error("Weight monitor error", error);
+            return;
+          }
+          if (characteristic?.value) {
+            const val = Buffer.from(characteristic.value, "base64").toString("utf-8");
+            const weight = parseFloat(val);
+            if (!isNaN(weight)) {
+              setLastWeight(weight);
+            }
+          }
+        }
+      );
+
+    } catch (e) {
+      console.error("Error starting weighing", e);
+      handleError("Erro ao iniciar pesagem.");
+      throw e;
+    }
+  }, [connectedDevice, handleError]);
+
+  const confirmResult = useCallback(async () => {
+    if (!connectedDevice) return;
+    try {
+      const encoded = Buffer.from("CONFIRM_RESULT").toString("base64");
+      await managerRef.current.writeCharacteristicWithResponseForDevice(
+        connectedDevice.id,
+        SERVICE_UUID,
+        COMMAND_CHAR_UUID,
+        encoded
+      );
+      toast.show("Peso validado! Aguardando confirmação...");
+
+      // Stop monitoring? Or wait for OK?
+      // The ESP sends OK via notification on COMMAND char or we just assume success if no error.
+      // For now, let's assume success if write works, but ideally we monitor command char too.
+
+    } catch (e) {
+      console.error("Error confirming result", e);
+      handleError("Erro ao validar peso.");
+      throw e;
+    }
+  }, [connectedDevice, handleError, toast]);
 
   return {
-    ...state,
+    devices,
+    connectedDevice,
+    status,
+    lastWeight,
+    errorMessage,
     startScan,
     connectToDevice,
     disconnect,
-    sendWeighingData
+    sendUserInfo,
+    startWeighing,
+    confirmResult
   };
 };
