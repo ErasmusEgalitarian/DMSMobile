@@ -1,4 +1,4 @@
-package com.example.dmsmobile
+package com.programe.dmsmobile
 
 import android.app.Application
 import android.content.res.Configuration

@@ -16,8 +16,8 @@ interface ButtonProps {
   onPress: (event: GestureResponderEvent) => void;
   disabled?: boolean;
   loading?: boolean;
-  variant?: "primary" | "secondary" | "outline";
-  size?: "md" | "lg";
+  variant?: "primary" | "secondary" | "outline" | "ghost";
+  size?: "sm" | "md" | "lg";
   leftIcon?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
 }
@@ -64,6 +64,7 @@ export const Button: React.FC<ButtonProps> = ({
           <Text
             style={[
               styles.label,
+              sizeTextStyles[size],
               { color: palette.labelColor, fontWeight: palette.fontWeight }
             ]}
           >
@@ -100,7 +101,13 @@ const styles = StyleSheet.create({
   }
 });
 
-const sizeStyles: Record<"md" | "lg", ViewStyle> = {
+const sizeStyles: Record<"sm" | "md" | "lg", ViewStyle> = {
+  sm: {
+    minHeight: 40,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.md
+  },
   md: {
     minHeight: 52,
     paddingVertical: spacing.md,
@@ -111,6 +118,12 @@ const sizeStyles: Record<"md" | "lg", ViewStyle> = {
     paddingVertical: spacing.lg,
     paddingHorizontal: spacing.xl
   }
+};
+
+const sizeTextStyles: Record<"sm" | "md" | "lg", { fontSize: number }> = {
+  sm: { fontSize: 14 },
+  md: { fontSize: 16 },
+  lg: { fontSize: 18 }
 };
 
 const variantStyles = {
@@ -134,5 +147,13 @@ const variantStyles = {
     indicatorColor: colors.neonBlue,
     borderColor: colors.neonBlue,
     fontWeight: "600"
+  },
+  ghost: {
+    background: "transparent",
+    labelColor: colors.textSecondary,
+    indicatorColor: colors.textSecondary,
+    borderColor: undefined,
+    fontWeight: "500"
   }
 } as const;
+

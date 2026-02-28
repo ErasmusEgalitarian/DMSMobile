@@ -6,7 +6,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   slug: "dms-mobile",
   version: "1.0.0",
   orientation: "portrait",
-  icon: "./assets/icon.png",
+  icon: "./assets/icon.jpg",
   userInterfaceStyle: "light",
   scheme: "dmsmobile",
   splash: {
@@ -51,8 +51,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       "android.permission.BLUETOOTH_CONNECT",
       "android.permission.BLUETOOTH_SCAN",
       "android.permission.ACCESS_FINE_LOCATION"
-    ],
-    useNextNotificationsApi: true
+    ]
   },
   androidStatusBar: {
     backgroundColor: "#1B5E20",

@@ -32,7 +32,7 @@
         <category android:name="android.intent.category.DEFAULT"/>
         <category android:name="android.intent.category.BROWSABLE"/>
         <data android:scheme="dmsmobile"/>
-        <data android:scheme="com.example.dmsmobile"/>
+        <data android:scheme="com.programe.dmsmobile"/>
       </intent-filter>
     </activity>
   </application>

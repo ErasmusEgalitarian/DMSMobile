@@ -1,4 +1,4 @@
-package com.example.dmsmobile
+package com.programe.dmsmobile
 
 import android.os.Build
 import android.os.Bundle

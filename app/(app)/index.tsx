@@ -11,8 +11,7 @@ import { Card } from "@components/ui/Card";
 import { Button } from "@components/ui/Button";
 import { useMyWeighings } from "@features/weighings/hooks/useMyWeighings";
 import { useCooperativeLeaderboard } from "@features/weighings/hooks/useCooperativeLeaderboard";
-import { useMutation } from "@tanstack/react-query";
-import { startWeighingSession } from "@lib/api/weighings";
+import { BluetoothStatusBar } from "@features/ble/components/BluetoothStatusBar";
 import { colors, radii, spacing } from "@lib/theme";
 import { useToast } from "@components/ui/ToastProvider";
 import { useAuthContext } from "@features/auth/context/AuthContext";
@@ -80,15 +79,9 @@ export default function DashboardScreen() {
     refetch: refetchLeaderboard
   } = useCooperativeLeaderboard();
 
-  const requestWeighing = useMutation({
-    mutationFn: startWeighingSession,
-    onSuccess: () => {
-      toast.show("Nova pesagem solicitada. Aguarde a balança.");
-    },
-    onError: () => {
-      toast.show("Não foi possível iniciar a pesagem. Tente novamente.");
-    }
-  });
+  const handleNewWeighing = () => {
+    router.push("/(app)/ble");
+  };
 
   const metrics = useMemo(() => {
     if (!weighings || weighings.length === 0) {
@@ -148,7 +141,7 @@ export default function DashboardScreen() {
     // Recent weighings: Unique per material
     const seenMaterials = new Set<string>();
     const uniqueRecentWeighings: Weighing[] = [];
-    
+
     for (const w of sorted) {
       if (!seenMaterials.has(w.materialId)) {
         seenMaterials.add(w.materialId);
@@ -249,11 +242,13 @@ export default function DashboardScreen() {
         </View>
       </Card>
 
+      <BluetoothStatusBar onPress={handleNewWeighing} />
+
       <Button
-        label="Registrar nova pesagem"
+        label="Nova Pesagem"
         size="lg"
-        onPress={() => requestWeighing.mutate()}
-        loading={requestWeighing.isPending}
+        onPress={handleNewWeighing}
+        leftIcon={<Ionicons name="scale" size={20} color={colors.background} />}
         style={styles.ctaButton}
       />
 
@@ -286,9 +281,9 @@ export default function DashboardScreen() {
           <Text style={styles.statValue}>
             {metrics.weighingsCount
               ? Math.round(
-                  (metrics.totalKg / Math.max(metrics.weighingsCount, 1)) *
-                    XP_PER_KG
-                ).toLocaleString("pt-BR")
+                (metrics.totalKg / Math.max(metrics.weighingsCount, 1)) *
+                XP_PER_KG
+              ).toLocaleString("pt-BR")
               : 0}{" "}
             XP
           </Text>
@@ -299,7 +294,7 @@ export default function DashboardScreen() {
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Contribuições (Últimos 7 dias)</Text>
           <TouchableOpacity onPress={() => router.push("/(app)/reports")}>
-             <Text style={{ color: colors.neonBlue, fontSize: 14 }}>Ver mais</Text>
+            <Text style={{ color: colors.neonBlue, fontSize: 14 }}>Ver mais</Text>
           </TouchableOpacity>
         </View>
         {isWeighingsLoading ? (
@@ -425,7 +420,7 @@ export default function DashboardScreen() {
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Suas últimas pesagens</Text>
           <TouchableOpacity onPress={() => router.push("/(app)/history")}>
-             <Text style={{ color: colors.neonBlue, fontSize: 14 }}>Ver todas</Text>
+            <Text style={{ color: colors.neonBlue, fontSize: 14 }}>Ver todas</Text>
           </TouchableOpacity>
         </View>
         {isWeighingsLoading ? (

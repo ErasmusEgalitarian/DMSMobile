@@ -30,6 +30,8 @@ export const useBleScale = () => {
   const [connectedDevice, setConnectedDevice] = useState<Device | null>(null);
   const [status, setStatus] = useState<ConnectionStatus>("idle");
   const [lastWeight, setLastWeight] = useState<number | null>(null);
+  const [isWeightStable, setIsWeightStable] = useState(false);
+  const [weightVariation, setWeightVariation] = useState<number | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -187,16 +189,25 @@ export const useBleScale = () => {
   }, [connectedDevice, user, handleError]);
 
   const startWeighing = useCallback(async () => {
-    if (!connectedDevice) return;
+    console.log("[useBleScale] startWeighing called");
+    console.log("[useBleScale] connectedDevice:", connectedDevice?.id);
+    if (!connectedDevice) {
+      console.log("[useBleScale] No connected device, returning");
+      return;
+    }
     try {
+      setIsWeightStable(false);
+      setLastWeight(null);
+      setWeightVariation(null);
       const encoded = Buffer.from("START").toString("base64");
+      console.log("[useBleScale] Sending START command (base64):", encoded);
       await managerRef.current.writeCharacteristicWithResponseForDevice(
         connectedDevice.id,
         SERVICE_UUID,
         COMMAND_CHAR_UUID,
         encoded
       );
-
+      console.log("[useBleScale] START command sent successfully");
       // Start monitoring weight
       monitorSubscriptionRef.current?.remove();
       monitorSubscriptionRef.current = connectedDevice.monitorCharacteristicForService(
@@ -209,7 +220,31 @@ export const useBleScale = () => {
           }
           if (characteristic?.value) {
             const val = Buffer.from(characteristic.value, "base64").toString("utf-8");
-            const weight = parseFloat(val);
+            console.log("Weight data received:", val);
+
+            // Handle error messages from ESP32
+            if (val.startsWith("ERROR:")) {
+              console.error("Scale error:", val);
+              return;
+            }
+
+            // Parse format: "STABLE:1.234:0.005" or "UNSTABLE:1.234:0.035"
+            // Also supports old format: "STABLE:1.234" or "UNSTABLE:1.234"
+            let weight: number;
+            if (val.includes(":")) {
+              const parts = val.split(":");
+              setIsWeightStable(parts[0] === "STABLE");
+              weight = parseFloat(parts[1]);
+              if (parts.length >= 3) {
+                const variation = parseFloat(parts[2]);
+                if (!isNaN(variation)) {
+                  setWeightVariation(variation);
+                }
+              }
+            } else {
+              weight = parseFloat(val);
+            }
+
             if (!isNaN(weight)) {
               setLastWeight(weight);
             }
@@ -252,6 +287,8 @@ export const useBleScale = () => {
     connectedDevice,
     status,
     lastWeight,
+    isWeightStable,
+    weightVariation,
     errorMessage,
     startScan,
     connectToDevice,
